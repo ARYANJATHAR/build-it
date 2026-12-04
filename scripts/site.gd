@@ -1,6 +1,8 @@
 extends Node3D
 
 const Palette := preload("res://scripts/art.gd")
+const AssetKit := preload("res://scripts/asset_kit.gd")
+const YellowCar := preload("res://assets/vehicles/yellow-car.tscn")
 
 signal piece_placed(site, amount)
 signal restored(site, bonus)
@@ -45,11 +47,16 @@ var complete := false
 var timer := 0.0
 
 
-func build(palette: Palette, job: Dictionary) -> void:
+func build(palette: Palette, job: Dictionary, kit: AssetKit = null) -> void:
 	art = palette
 	title = job.title
 	district = job.district
-	accent = [Color("e5af62"), WARM, COOL][district]
+	accent = [Color("e5af62"), WARM, COOL][district % 3]
+	if job.has("parts"):
+		_build_asset_job(job.parts, kit)
+		_scatter(job.kind)
+		_build_beacon()
+		return
 	match job.kind:
 		"cafe":
 			_build_cafe()
@@ -65,7 +72,7 @@ func build(palette: Palette, job: Dictionary) -> void:
 			_build_prop(job.kind)
 			stage_ends.append(pieces.size())
 			stage_names.append("Assembly")
-	_scatter()
+	_scatter(job.kind)
 	_build_beacon()
 
 
@@ -162,7 +169,7 @@ func _block(at: Vector3, size: Vector3, tint: Color) -> Node3D:
 	return piece
 
 
-func _scatter() -> void:
+func _scatter(kind: String) -> void:
 	var random := RandomNumberGenerator.new()
 	random.seed = abs(title.hash())
 	for index in pieces.size():
@@ -170,9 +177,14 @@ func _scatter() -> void:
 		var angle := TAU * float(index) / pieces.size() + 0.16
 		var distance := radius * random.randf_range(0.78, 1.13)
 		var ground := sin(angle) * distance
-		if title == "Canal Footbridge":
+		if kind == "bridge":
 			ground = absf(ground) + 3.35
-		piece.scattered = Vector3(cos(angle) * distance, minf(piece.destination.y, 0.16 + radius * 0.12), ground)
+		var height := minf(piece.destination.y, 0.16 + radius * 0.12)
+		if kind == "car":
+			height = piece.destination.y
+		if stage_names[0] == "Main structures":
+			height = 0.045
+		piece.scattered = Vector3(cos(angle) * distance, height, ground)
 		piece.tilt = Vector3(random.randf_range(-0.24, 0.24), random.randf_range(-1.55, 1.55), random.randf_range(-0.22, 0.22))
 		piece.model.position = piece.scattered
 		piece.model.rotation = piece.tilt
@@ -305,6 +317,8 @@ func _build_prop(kind: String) -> void:
 	radius = 1.65
 	marker_offset = Vector3(0, 1.18, 0.18)
 	match kind:
+		"car":
+			_build_car()
 		"bench":
 			var seat := _block(Vector3(0, 0.49, 0), Vector3(1.68, 0.12, 0.55), copper)
 			for foot: float in [-0.63, 0.63]:
@@ -378,7 +392,7 @@ func _build_prop(kind: String) -> void:
 				var railing := _block(Vector3(side, 0.70, 0), Vector3(0.11, 0.12, 6.45), green)
 				for index in range(-2, 3):
 					art.box(railing, Vector3(0, -0.30, index * 1.5), Vector3(0.095, 0.56, 0.09), INK)
-	if kind != "bridge":
+	if kind not in ["bridge", "car"]:
 		art.box(self, Vector3(0, 0.016, 0), Vector3(radius * 0.95, 0.025, 0.65), accent)
 
 
@@ -386,3 +400,57 @@ func _cylinder_part(at: Vector3, size: Vector3, tint: Color, sides: int) -> Node
 	var piece := _part(at)
 	art.cylinder(piece, Vector3.ZERO, size, tint, sides)
 	return piece
+
+
+func _build_car() -> void:
+	radius = 3.05
+	marker_offset = Vector3(0, 1.85, 0.85)
+	completion_bonus = 12
+	var assembled := YellowCar.instantiate()
+	for part: MeshInstance3D in assembled.get_children():
+		var pivot := _part(part.position)
+		part.owner = null
+		assembled.remove_child(part)
+		part.position = Vector3.ZERO
+		pivot.add_child(part)
+	assembled.free()
+	var parking_line := Color("d8c390")
+	for side: float in [-1.0, 1.0]:
+		art.box(self, Vector3(0, 0.017, side * 1.24), Vector3(5.0, 0.015, 0.07), parking_line)
+		art.box(self, Vector3(side * 2.5, 0.017, 0), Vector3(0.07, 0.015, 2.48), parking_line)
+
+
+func _build_asset_job(parts: Array, kit: AssetKit) -> void:
+	radius = 5.2
+	marker_offset = Vector3(0, 3.3, 1.8)
+	completion_bonus = 24
+	for entry in parts:
+		var at := Vector3(entry[1], 0, entry[2])
+		kit.place(_part(at), entry[0], Vector3.ZERO, Vector3.ONE * float(entry[3]))
+	var footings := Color("506e72")
+	for z: float in [-4.25, 4.25]:
+		art.box(self, Vector3(0, 0.012, z), Vector3(8.3, 0.018, 0.085), footings)
+	for x: float in [-4.15, 4.15]:
+		art.box(self, Vector3(x, 0.012, 0), Vector3(0.085, 0.018, 8.5), footings)
+	stage_ends.assign([2, parts.size()])
+	stage_names.assign(["Main structures", "Finishing pieces"])
+
+
+func restore_progress(count: int) -> void:
+	placed = clampi(count, 0, pieces.size())
+	started = placed
+	complete = placed == pieces.size()
+	flying.clear()
+	launch_delay = 0.0
+	stage = 0
+	while stage < stage_ends.size() - 1 and placed >= stage_ends[stage]:
+		stage += 1
+	for index in pieces.size():
+		var piece := pieces[index]
+		var settled := index < placed
+		piece.progress = 1.0 if settled else 0.0
+		piece.model.position = piece.destination if settled else piece.scattered
+		piece.model.rotation = Vector3.ZERO if settled else piece.tilt
+	beacon.visible = available and not complete
+	if is_instance_valid(effect):
+		effect.visible = complete

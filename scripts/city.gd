@@ -1,6 +1,7 @@
 extends Node3D
 
 const Palette := preload("res://scripts/art.gd")
+const SidewalkTree := preload("res://assets/streetscape/sidewalk-tree.glb")
 
 const INK := Color("293d3c")
 const CREAM := Color("f4dcad")
@@ -30,11 +31,11 @@ func open_canal() -> void:
 func _light_block() -> void:
 	var sky := Sky.new()
 	var atmosphere := ProceduralSkyMaterial.new()
-	atmosphere.sky_top_color = Color("6a9ba3")
-	atmosphere.sky_horizon_color = Color("efcfaa")
+	atmosphere.sky_top_color = Color("70a5af")
+	atmosphere.sky_horizon_color = Color("e8d3b2")
 	atmosphere.sky_curve = 0.26
 	atmosphere.ground_bottom_color = Color("586864")
-	atmosphere.ground_horizon_color = Color("efcfaa")
+	atmosphere.ground_horizon_color = Color("e8d3b2")
 	atmosphere.sun_angle_max = 19.0
 	atmosphere.sun_curve = 0.12
 	sky.sky_material = atmosphere
@@ -43,9 +44,9 @@ func _light_block() -> void:
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color("d2e2de")
-	environment.ambient_light_energy = 0.56
+	environment.ambient_light_energy = 0.44
 	environment.fog_enabled = true
-	environment.fog_light_color = Color("c8c3aa")
+	environment.fog_light_color = Color("c0c6b6")
 	environment.fog_density = 0.010
 	environment.fog_sky_affect = 0.16
 	var world := WorldEnvironment.new()
@@ -53,8 +54,8 @@ func _light_block() -> void:
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-38, -39, 0)
-	sun.light_color = Color("ffe4bd")
-	sun.light_energy = 0.74
+	sun.light_color = Color("fff1df")
+	sun.light_energy = 0.64
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 43.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -131,15 +132,11 @@ func _planter(at: Vector3, random: RandomNumberGenerator) -> void:
 	art.box(self, at + Vector3(0, 0.32, 0), Vector3(2.47, 0.15, 1.97), Color("8a8b70"))
 	art.box(self, at + Vector3(0, 0.405, 0), Vector3(2.17, 0.05, 1.68), Color("62634d"))
 	art.solid(self, at + Vector3(0, 0.24, 0), Vector3(2.49, 0.46, 2.0))
-	art.cylinder(self, at + Vector3(0, 1.25, 0), Vector3(0.22, 1.83, 0.22), Color("765947"), 7)
-	var crown := SphereMesh.new()
-	crown.radial_segments = 7
-	crown.rings = 3
-	for index in 6:
-		var angle := index * TAU / 6.0
-		var offset := Vector3(cos(angle) * 0.66, random.randf_range(1.94, 2.74), sin(angle) * 0.57)
-		var color := Color("8a9a60").lightened(random.randf_range(-0.14, 0.15))
-		art.shape(self, crown, at + offset, Vector3(1.56, 1.2, 1.4), color).rotation.y = angle
+	var tree := SidewalkTree.instantiate() as Node3D
+	tree.position = at + Vector3(0, 0.43, 0)
+	tree.rotation.y = random.randf_range(0.0, TAU)
+	tree.scale = Vector3.ONE * random.randf_range(0.82, 0.91)
+	add_child(tree)
 
 
 func _lamp(at: Vector3) -> void:

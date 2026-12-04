@@ -6,12 +6,16 @@ const RestorationSite := preload("res://scripts/site.gd")
 const Walker := preload("res://scripts/walker.gd")
 const Hud := preload("res://scripts/hud.gd")
 const Sound := preload("res://scripts/sound.gd")
+const AssetKit := preload("res://scripts/asset_kit.gd")
+const Districts := preload("res://scripts/districts.gd")
+const CampaignSave := preload("res://scripts/campaign_save.gd")
 
-const DISTRICTS := ["Starter Row", "Market Street", "Canal Walk"]
+const DISTRICTS := Districts.DISTRICTS
 const JOBS := [
 	{"title": "Park Bench", "kind": "bench", "district": 0, "at": Vector3(-3.5, 0, 10.9)},
 	{"title": "Flower Planter", "kind": "planter", "district": 0, "at": Vector3(3.8, 0, 11.4)},
 	{"title": "Bike Rack", "kind": "bike_rack", "district": 0, "at": Vector3(8.4, 0, 14.1)},
+	{"title": "Yellow Car", "kind": "car", "district": 0, "at": Vector3(-10.2, 0, 12.8)},
 	{"title": "Corner Café", "kind": "cafe", "district": 1, "at": Vector3(-8, 0, -3.8)},
 	{"title": "Market Cart", "kind": "stall", "district": 1, "at": Vector3(6.3, 0, 0.5)},
 	{"title": "Square Fountain", "kind": "fountain", "district": 1, "at": Vector3(2.8, 0, -11.3)},
@@ -38,17 +42,27 @@ const BURST_BEAM := Color("ffcc82")
 
 var art := Palette.new()
 var city := City.new()
+var district_world := Districts.new()
+var kit := AssetKit.new()
+var save_store := CampaignSave.new()
+var pending_save: Dictionary
+var jobs: Array = JOBS + Districts.EXTRA_JOBS
+var area := 0
+var saved_time := 0.0
+var dirty := false
 var walker := Walker.new()
 var hud := Hud.new()
 var sound := Sound.new()
 var sites: Array[RestorationSite] = []
+var sites_by_kind: Dictionary[String, RestorationSite] = {}
 var title_camera := Camera3D.new()
 var beam := Node3D.new()
 var beam_sections: Array[MeshInstance3D] = []
 var beam_clock := 0.0
 var coins := 0
 var upgrades := [false, false, false]
-var district_counts := [0, 0, 0]
+var district_counts: Array[int] = [0, 0, 0, 0, 0, 0]
+var district_totals: Array[int] = [0, 0, 0, 0, 0, 0]
 var active_district := 0
 var complete_sites := 0
 var caches: Array[Node3D] = []
@@ -59,27 +73,34 @@ var mode := "start"
 
 
 func _ready() -> void:
+	get_tree().auto_accept_quit = false
 	add_child(city)
 	city.build(art)
+	add_child(district_world)
+	district_world.build(art, kit)
+	city.kiosks.append_array(district_world.stations)
+	pending_save = save_store.read()
 	for cache in SALVAGE_CACHES:
 		_add_cache(cache.at)
-	for job in JOBS:
+	for job in jobs:
 		var site := RestorationSite.new()
 		site.position = job.at
 		add_child(site)
-		site.build(art, job)
+		site.build(art, job, kit)
 		site.set_available(site.district == 0)
 		site.piece_placed.connect(_on_piece_placed)
 		site.restored.connect(_on_site_restored)
 		site.stage_finished.connect(_on_stage_finished)
 		site.show_plan(true)
 		sites.append(site)
+		sites_by_kind[job.kind] = site
+		district_totals[site.district] += 1
 	add_child(walker)
 	walker.build(art)
 	walker.set_active(false)
 	add_child(title_camera)
-	title_camera.position = Vector3(10.7, 4.45, 14.4)
-	title_camera.look_at(Vector3(-14.0, 1.7, -8.0))
+	title_camera.position = Vector3(11.3, 4.2, 14.1)
+	title_camera.look_at(Vector3(-14.2, 2.15, -6.5))
 	title_camera.fov = 72.0
 	title_camera.far = 105.0
 	title_camera.make_current()
@@ -93,12 +114,14 @@ func _ready() -> void:
 	sound.build()
 	add_child(hud)
 	hud.build()
-	hud.setup_dispatch(JOBS, DISTRICTS, UPGRADES)
+	hud.setup_dispatch(jobs, DISTRICTS, UPGRADES, kit)
+	hud.show_continue(not pending_save.is_empty())
 	hud.begin.connect(_start_play)
 	hud.resume.connect(_start_play)
 	hud.restart.connect(_restart)
 	hud.leave.connect(_quit_playtest)
 	hud.upgrade_requested.connect(_buy_upgrade)
+	hud.travel_requested.connect(_travel_to)
 	_update_status()
 
 
@@ -135,13 +158,16 @@ func _process(delta: float) -> void:
 	hud.show_salvage(doubled_pieces)
 	hud.show_overdrive(active_district > 0, burst_left / BURST_LENGTH, recharge_left / BURST_RECHARGE)
 	hud.tick(delta)
+	saved_time += delta
+	if dirty and saved_time >= 2.5:
+		_save_campaign()
 
 
 func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel") and not event.is_echo():
 		match mode:
 			"play": _open_menu("pause")
-			"pause", "complete", "shop", "log": _start_play()
+			"pause", "complete", "shop", "log", "confirm": _start_play()
 		get_viewport().set_input_as_handled()
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_F11:
 		var fullscreen := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
@@ -169,7 +195,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode == "play":
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_node_ready():
+		_quit_playtest()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and mode == "play":
 		_open_menu("pause")
 
 
@@ -217,7 +245,7 @@ func _update_prompt(site: RestorationSite, near_shop: bool) -> void:
 		hud.show_prompt(site.title, "Restored", -1.0)
 	elif not site.available:
 		var hint := "Finish the jobs in %s first" % DISTRICTS[active_district]
-		if site == sites.back() and active_district == 2:
+		if site == sites_by_kind.tower and active_district == 2:
 			hint = "Restore the notice board and footbridge first"
 		hud.show_prompt(site.title, hint, -1.0)
 	else:
@@ -237,11 +265,17 @@ func _update_navigation() -> void:
 			if near < distance:
 				distance = near
 				next = site
-	if is_instance_valid(next):
-		var direction := walker.global_basis.inverse() * _flat_offset(next.global_position)
-		hud.show_navigation(next.title, distance, atan2(direction.x, -direction.z))
+	if is_instance_valid(next) and distance < 72.0:
+		_show_marker(next.title, next.global_position)
+	elif complete_sites < sites.size():
+		hud.show_navigation("Tab  ·  Travel to %s" % DISTRICTS[active_district], 0.0, 0.0)
 	else:
 		hud.show_navigation("", 0.0, 0.0)
+
+
+func _show_marker(label: String, at: Vector3) -> void:
+	var direction := walker.global_basis.inverse() * _flat_offset(at)
+	hud.show_navigation(label, direction.length(), atan2(direction.x, -direction.z))
 
 
 func _draw_beam(site: RestorationSite, delta: float) -> void:
@@ -267,6 +301,7 @@ func _draw_beam(site: RestorationSite, delta: float) -> void:
 
 
 func _on_piece_placed(_site: RestorationSite, reward: int) -> void:
+	dirty = true
 	if doubled_pieces > 0:
 		doubled_pieces -= 1
 		reward *= 2
@@ -287,9 +322,9 @@ func _on_site_restored(site: RestorationSite, bonus: int) -> void:
 	complete_sites += 1
 	district_counts[site.district] += 1
 	sound.restore_site()
-	if site == sites[7]:
+	if site == sites_by_kind.bridge:
 		city.open_canal()
-	if district_counts[active_district] == 3 and active_district < 2:
+	if district_counts[active_district] == district_totals[active_district] and active_district < DISTRICTS.size() - 1:
 		active_district += 1
 		var message: String = DISTRICTS[active_district] + " unlocked"
 		if active_district == 1:
@@ -297,9 +332,9 @@ func _on_site_restored(site: RestorationSite, bonus: int) -> void:
 		hud.notify(message)
 	else:
 		hud.notify("%s restored  +%d" % [site.title, bonus])
-	for job in sites:
-		job.set_available(job.district <= active_district and (job != sites.back() or (sites[6].complete and sites[7].complete)))
+	_refresh_availability()
 	_update_status()
+	_save_campaign()
 	if complete_sites == sites.size():
 		_open_menu("complete")
 
@@ -313,22 +348,28 @@ func _buy_upgrade(index: int) -> void:
 	hud.notify("%s installed" % UPGRADES[index].name)
 	_update_status()
 	hud.refresh_shop(coins, upgrades)
+	_save_campaign()
 
 
 func _update_status() -> void:
+	var location := mini(active_district, 2) if area == 0 else area + 2
+	var objective: String = DISTRICTS[location].to_upper()
 	var instruction := "Hold to pull scattered pieces into place."
-	if active_district == 1:
+	var local_jobs := district_counts[location]
+	var local_total := district_totals[location]
+	if complete_sites == sites.size():
+		objective = "WARD RESTORED"
+		instruction = "All %d jobs complete." % sites.size()
+	elif active_district > location:
+		instruction = "Tab to travel to %s." % DISTRICTS[active_district]
+	elif active_district == 1:
 		instruction = "Restore the square and its small businesses."
 	elif active_district == 2:
 		instruction = "Repair the crossing to reach the tower."
-	var objective: String = DISTRICTS[active_district].to_upper()
-	if complete_sites == sites.size():
-		objective = "WARD RESTORED"
-		instruction = "All nine jobs complete."
 	var has_purchase := false
 	for index in UPGRADES.size():
 		has_purchase = has_purchase or (not upgrades[index] and coins >= UPGRADES[index].cost)
-	hud.set_status(objective, instruction, coins, complete_sites, district_counts[active_district], has_purchase)
+	hud.set_status(objective, instruction, coins, complete_sites, local_jobs, local_total, has_purchase)
 
 
 func _start_play() -> void:
@@ -336,6 +377,7 @@ func _start_play() -> void:
 		for site in sites:
 			site.show_plan(false)
 		walker.eye.make_current()
+		_load_campaign()
 	mode = "play"
 	hud.show_play()
 	walker.set_active(true)
@@ -346,6 +388,8 @@ func _open_menu(next_mode: String) -> void:
 	beam.hide()
 	walker.set_active(false)
 	hud.show_menu(next_mode, coins)
+	if next_mode == "pause" and dirty:
+		_save_campaign()
 
 
 func _open_dispatch(kind: String) -> void:
@@ -362,15 +406,24 @@ func _open_dispatch(kind: String) -> void:
 		for cache in caches:
 			if is_instance_valid(cache) and cache.visible:
 				cache_positions.append(cache.global_position)
-		hud.show_log(statuses, walker.global_position, walker.rotation.y, cache_positions)
+		hud.show_log(statuses, walker.global_position, walker.rotation.y, cache_positions, area, active_district)
 
 
 func _restart() -> void:
+	if mode != "confirm":
+		_open_menu("confirm")
+		return
+	if save_store.clear() != OK:
+		hud.notify("The saved game could not be cleared")
+		_start_play()
+		return
 	sound.stop()
 	get_tree().reload_current_scene()
 
 
 func _quit_playtest() -> void:
+	if mode != "start" and dirty:
+		_save_campaign()
 	sound.stop()
 	get_tree().quit()
 
@@ -402,3 +455,70 @@ func _check_caches() -> void:
 			cache.queue_free()
 			sound.install_coil()
 			hud.notify("Salvage Cache  ·  6 double-pay pulls added")
+			dirty = true
+
+
+func _refresh_availability() -> void:
+	var tower_unlocked := sites_by_kind.notice.complete and sites_by_kind.bridge.complete
+	for job in sites:
+		job.set_available(job.district <= active_district and (job != sites_by_kind.tower or tower_unlocked))
+
+
+func _travel_to(destination: int) -> void:
+	if mode != "log" or destination >= Districts.AREAS.size() or active_district < Districts.ENTRY_REQUIREMENTS[destination]:
+		return
+	_move_to_area(destination)
+	_save_campaign()
+	_start_play()
+
+
+func _move_to_area(destination: int) -> void:
+	area = destination
+	walker.position = Districts.STARTS[destination]
+	walker.velocity = Vector3.ZERO
+	walker.rotation.y = 0.0
+	walker.eye.rotation.x = 0.0
+	_update_status()
+
+
+func _save_campaign() -> void:
+	var repairs: Dictionary = {}
+	for index in sites.size():
+		repairs[jobs[index].kind] = sites[index].placed
+	var collected: Array[bool] = []
+	for cache in caches:
+		collected.append(not is_instance_valid(cache) or cache.is_queued_for_deletion())
+	var state := {"repairs": repairs, "coins": coins, "upgrades": upgrades, "area": area,
+		"salvage_pieces": doubled_pieces, "collected": collected}
+	if save_store.write(state) == OK:
+		dirty = false
+	saved_time = 0.0
+
+
+func _load_campaign() -> void:
+	if pending_save.is_empty():
+		return
+	var repairs: Dictionary = pending_save.get("repairs", {})
+	for index in sites.size():
+		var site := sites[index]
+		site.restore_progress(int(repairs.get(jobs[index].kind, 0)))
+		if site.complete:
+			complete_sites += 1
+			district_counts[site.district] += 1
+	while active_district < DISTRICTS.size() - 1 and district_counts[active_district] == district_totals[active_district]:
+		active_district += 1
+	if sites_by_kind.bridge.complete:
+		city.open_canal()
+	_refresh_availability()
+	coins = maxi(0, int(pending_save.get("coins", 0)))
+	var owned: Array = pending_save.get("upgrades", [])
+	for index in mini(owned.size(), upgrades.size()):
+		upgrades[index] = bool(owned[index])
+	var saved_area := clampi(int(pending_save.get("area", 0)), 0, Districts.AREAS.size() - 1)
+	doubled_pieces = maxi(0, int(pending_save.get("salvage_pieces", 0)))
+	var collected: Array = pending_save.get("collected", [])
+	for index in mini(collected.size(), caches.size()):
+		if collected[index]:
+			caches[index].queue_free()
+	_move_to_area(saved_area)
+	pending_save.clear()
