@@ -1,15 +1,18 @@
 extends RefCounted
 
 const FOLDER := "res://assets/neighborhood/"
+const SIDEWALK_TREE := preload("res://assets/streetscape/sidewalk-tree.glb")
+const WARD_DETAILS := preload("res://assets/structures/ward-details.glb")
 const Weather := preload("res://scripts/weathered_materials.gd")
 
 var source_models: Dictionary[String, PackedScene] = {}
+var detail_meshes: Dictionary[String, Mesh] = {}
 var weather := Weather.new()
 
 
 func model(asset: String, fit: Vector3, turn := 0.0, shadows := true) -> Node3D:
 	if not source_models.has(asset):
-		source_models[asset] = load(FOLDER + asset + ".glb") as PackedScene
+		source_models[asset] = SIDEWALK_TREE if asset == "sidewalk-tree" else load(FOLDER + asset + ".glb") as PackedScene
 	var source := source_models[asset].instantiate() as Node3D
 	var normalized := Node3D.new()
 	var visuals := Node3D.new()
@@ -25,6 +28,7 @@ func model(asset: String, fit: Vector3, turn := 0.0, shadows := true) -> Node3D:
 	anchor.y = bounds.position.y
 	visuals.position = -anchor * uniform
 	normalized.add_child(visuals)
+	_add_model_detail(normalized, asset, bounds.size[bounds.size.max_axis_index()] * uniform, shadows)
 	normalized.rotation.y = deg_to_rad(turn)
 	return normalized
 
@@ -34,6 +38,23 @@ func place(parent: Node3D, asset: String, at: Vector3, fit: Vector3, turn := 0.0
 	instance.position = at
 	parent.add_child(instance)
 	return instance
+
+
+func _add_model_detail(parent: Node3D, asset: String, max_span: float, shadows: bool) -> void:
+	if detail_meshes.is_empty():
+		var catalog := WARD_DETAILS.instantiate()
+		for item: MeshInstance3D in catalog.find_children("*", "MeshInstance3D", true, false):
+			detail_meshes[String(item.name)] = item.mesh
+		catalog.free()
+	if not detail_meshes.has(asset):
+		return
+	var detail := MeshInstance3D.new()
+	detail.name = "ModeledDetail"
+	detail.mesh = detail_meshes[asset]
+	detail.scale = Vector3.ONE * max_span
+	if not shadows:
+		detail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(detail)
 
 
 func _copy_geometry(node: Node, from: Transform3D, into: Node3D, shadows: bool, finish: Weather.Surface) -> AABB:

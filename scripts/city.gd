@@ -1,7 +1,7 @@
 extends Node3D
 
 const Palette := preload("res://scripts/art.gd")
-const SidewalkTree := preload("res://assets/streetscape/sidewalk-tree.glb")
+const AssetKit := preload("res://scripts/asset_kit.gd")
 
 const INK := Color("293d3c")
 const CREAM := Color("f4dcad")
@@ -10,12 +10,14 @@ const BRASS := Color("e2b26e")
 const PAVING := Color("a4a397")
 
 var art: Palette
+var kit: AssetKit
 var kiosks: Array[Node3D] = []
 var canal_gate := Node3D.new()
 
 
-func build(palette: Palette) -> void:
+func build(palette: Palette, assets: AssetKit) -> void:
 	art = palette
+	kit = assets
 	_light_block()
 	_streetscape()
 	_canal()
@@ -132,9 +134,7 @@ func _planter(at: Vector3, random: RandomNumberGenerator) -> void:
 	art.box(self, at + Vector3(0, 0.32, 0), Vector3(2.47, 0.15, 1.97), Color("8a8b70"))
 	art.box(self, at + Vector3(0, 0.405, 0), Vector3(2.17, 0.05, 1.68), Color("62634d"))
 	art.solid(self, at + Vector3(0, 0.24, 0), Vector3(2.49, 0.46, 2.0))
-	var tree := SidewalkTree.instantiate() as Node3D
-	for branch: MeshInstance3D in tree.find_children("*", "MeshInstance3D", true, false):
-		art.weather.apply_to_model(branch, Palette.Weather.Surface.FOLIAGE)
+	var tree := kit.model("sidewalk-tree", Vector3.ZERO)
 	tree.position = at + Vector3(0, 0.43, 0)
 	tree.rotation.y = random.randf_range(0.0, TAU)
 	tree.scale = Vector3.ONE * random.randf_range(0.82, 0.91)

@@ -47,7 +47,7 @@ func model_surface(source: Material, surface: Surface) -> Material:
 
 func model_kind(asset: String) -> Surface:
 	var family := asset.get_slice("-", 0)
-	if family in ["tree", "background", "backyard", "pink", "purple", "yellow", "orange", "lawn", "shrub", "palm", "potted"]:
+	if family in ["tree", "sidewalk", "background", "backyard", "pink", "purple", "yellow", "orange", "lawn", "shrub", "palm", "potted"]:
 		return Surface.FOLIAGE
 	if family in ["bench", "pier", "boardwalk", "crate", "fence", "pallet", "boat", "coreto"]:
 		return Surface.TIMBER

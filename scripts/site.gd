@@ -714,6 +714,8 @@ func _build_car() -> void:
 	var assembled := YellowCar.instantiate()
 	for part: MeshInstance3D in assembled.get_children():
 		var pivot := _part(part.position)
+		if part.name.begins_with("Wheel"):
+			_detail_car_wheel(pivot, signf(part.position.z))
 		part.owner = null
 		assembled.remove_child(part)
 		part.position = Vector3.ZERO
@@ -724,6 +726,30 @@ func _build_car() -> void:
 	for side: float in [-1.0, 1.0]:
 		art.box(self, Vector3(0, 0.017, side * 1.24), Vector3(5.0, 0.015, 0.07), parking_line)
 		art.box(self, Vector3(side * 2.5, 0.017, 0), Vector3(0.07, 0.015, 2.48), parking_line)
+
+
+func _detail_car_wheel(wheel: Node3D, side: float) -> void:
+	var rubber := Color("353634")
+	for tread in 24:
+		var angle := float(tread) * TAU / 24.0
+		var radial := Vector3(cos(angle), sin(angle), 0.0)
+		for row: float in [-1.0, 1.0]:
+			var at := radial * (0.368 + 0.018 * absf(radial.x)) + Vector3.BACK * row * 0.031
+			var block := art.box(wheel, at, Vector3(0.012, 0.059, 0.038), rubber, 0.0, Surface.PAINT)
+			block.rotation.z = angle + row * 0.10
+	var rim := TorusMesh.new()
+	rim.inner_radius = 0.183
+	rim.outer_radius = 0.211
+	rim.rings = 28
+	rim.ring_segments = 8
+	art.shape(wheel, rim, Vector3(0, 0, side * 0.126), Vector3.ONE, Color("818277"),
+		0.0, Surface.PAINT).rotation.x = PI / 2.0
+	art.cylinder(wheel, Vector3(0, 0, side * 0.136), Vector3(0.126, 0.037, 0.126),
+		Color("55564d"), 16, 0.0, Surface.PAINT).rotation.x = PI / 2.0
+	for lug in 5:
+		var angle := float(lug) * TAU / 5.0
+		var at := Vector3(cos(angle) * 0.093, sin(angle) * 0.093, side * 0.139)
+		_bolt(wheel, at, Vector3.BACK * side, Color("a29e83"), 0.024)
 
 
 func _build_asset_job(parts: Array, kit: AssetKit) -> void:

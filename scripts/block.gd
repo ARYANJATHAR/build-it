@@ -72,7 +72,7 @@ var mode := "start"
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
 	add_child(city)
-	city.build(art)
+	city.build(art, kit)
 	add_child(district_world)
 	district_world.build(art, kit)
 	city.kiosks.append_array(district_world.stations)
