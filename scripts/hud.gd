@@ -104,7 +104,7 @@ func show_menu(mode: String, coins: int) -> void:
 			menu_text.text = "Bring six districts back to life. Start with a bench,\nthen rebuild the harbor, gardens, and transit works."
 			primary.text = "Continue" if has_continue else "Start restoring"
 			secondary.text = "Quit"
-			menu_footer.text = "WASD   MOVE     MOUSE   LOOK     LMB / SPACE   RESTORE"
+			menu_footer.text = "WASD   MOVE     MOUSE   LOOK     LMB / SPACE   PICK UP / FIT"
 		"pause":
 			subheading.text = "CITY IN PIECES  /  WARD 07"
 			heading.text = "SHIFT\nPAUSED"
@@ -233,7 +233,7 @@ func _build_play() -> void:
 	toast.hide()
 
 	var actions := _panel(play, Rect2(26, -65, 376, 39), Vector2(0, 1), CARD)
-	_label(actions, Rect2(12, 0, 353, 39), "WASD MOVE    HOLD LMB RESTORE    TAB WORK LOG", 12, MONO, PAPER)
+	_label(actions, Rect2(12, 0, 353, 39), "WASD MOVE    LMB PICK UP / FIT    TAB MAP", 12, MONO, PAPER)
 	overdrive = _panel(play, Rect2(-240, -76, 214, 50), Vector2.ONE, CARD)
 	overdrive_text = _label(overdrive, Rect2(12, 3, 190, 31), "", 12, MONO, PAPER)
 	_rect(overdrive, Rect2(12, 37, 190, 3), Color("49605a"))

@@ -10,7 +10,7 @@ Extract the Windows x64 ZIP and open `City in Pieces.exe`. Keep `City in Pieces.
 | --- | --- |
 | WASD or arrow keys | Move |
 | Mouse | Look |
-| Left mouse or Space | Hold to restore nearby parts |
+| Left mouse or Space | Tap to pick up a part, then tap again to fit it. |
 | E | Shop at a Tool Station |
 | Q | Use Overdrive after Starter Row |
 | Tab | Open the Ward Map and district travel |
@@ -18,7 +18,9 @@ Extract the Windows x64 ZIP and open `City in Pieces.exe`. Keep `City in Pieces.
 | Esc | Pause or close a menu |
 | F11 | Toggle fullscreen |
 
-Restore all jobs in a district to unlock the next. Use the Ward Map to travel to Harbor Yard, Garden Quarter, and Transit Works as they open. Earn coins for repairs and buy a faster coil, a longer lens, or the Dual Fork. Overdrive adds an extra pull to each wave while active, and Salvage Caches double the next six piece payouts.
+Restore all jobs in a district to unlock the next. Use the Ward Map to travel to Harbor Yard, Garden Quarter, and Transit Works as they open. Earn coins for repairs and buy a faster coil, a longer lens, or the Dual Fork. The Boosted Coil fits parts 30% faster, the Long Lens adds 4 m of reach, and the Dual Fork widens your aim. Overdrive briefly adds 3 m of reach and reduces fitting time. Salvage Caches double the next six piece payouts.
+
+Aim at a highlighted fragment and tap left mouse or Space. Aim at its outline on the building and tap again to fit it. You can fit pieces from the current stage in any order. Opening a menu puts a carried fragment back on the ground.
 
 Repairs, coins, and upgrades autosave. Continue from the title screen. Pause and choose **New game** if you want to clear the save and start over.
 

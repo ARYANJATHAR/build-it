@@ -60,10 +60,6 @@ func set_tool(powering: bool, upgraded: bool, overdrive: bool, delta: float) -> 
 	tool.position = tool.position.lerp(TOOL_REST + offset, 1.0 - exp(-delta * 15.0))
 
 
-func beam_origin() -> Vector3:
-	return tool.to_global(Vector3(0.0, 0.045, -0.28))
-
-
 func _unhandled_input(event: InputEvent) -> void:
 	if active and event is InputEventMouseMotion:
 		rotate_y(-event.screen_relative.x * SENSITIVITY)

@@ -24,9 +24,9 @@ const JOBS := [
 	{"title": "Clock Tower", "kind": "tower", "district": 2, "at": Vector3(0, 0, -46.5)},
 ]
 const UPGRADES := [
-	{"name": "Boosted Coil", "effect": "30% less time between pulls", "cost": 30},
+	{"name": "Boosted Coil", "effect": "30% shorter fitting time", "cost": 30},
 	{"name": "Long Lens", "effect": "+4 m restoration range", "cost": 34, "range_bonus": 4.0},
-	{"name": "Dual Fork", "effect": "Pull 2 pieces per wave", "cost": 52},
+	{"name": "Dual Fork", "effect": "Wider aim for pickup and fitting", "cost": 52},
 ]
 const SALVAGE_CACHES := [
 	{"at": Vector3(-12.8, 0, -11.0), "district": 1},
@@ -36,9 +36,8 @@ const BASIC_RANGE := 6.6
 const SHOP_RANGE := 3.35
 const BURST_LENGTH := 6.0
 const BURST_RECHARGE := 16.0
-const NORMAL_BEAM := Color("edf9ab")
-const UPGRADED_BEAM := Color("8cf3c7")
-const BURST_BEAM := Color("ffcc82")
+const FIT_TIME := 0.44
+const SALVAGE_AMBER := Color("ffcc82")
 
 var art := Palette.new()
 var city := City.new()
@@ -56,9 +55,7 @@ var sound := Sound.new()
 var sites: Array[RestorationSite] = []
 var sites_by_kind: Dictionary[String, RestorationSite] = {}
 var title_camera := Camera3D.new()
-var beam := Node3D.new()
-var beam_sections: Array[MeshInstance3D] = []
-var beam_clock := 0.0
+var repair_site: RestorationSite
 var coins := 0
 var upgrades := [false, false, false]
 var district_counts: Array[int] = [0, 0, 0, 0, 0, 0]
@@ -104,12 +101,6 @@ func _ready() -> void:
 	title_camera.fov = 72.0
 	title_camera.far = 105.0
 	title_camera.make_current()
-	add_child(beam)
-	for index in 6:
-		var strand: MeshInstance3D = art.cylinder(beam, Vector3.ZERO, Vector3.ONE, NORMAL_BEAM, 6, 0.60)
-		strand.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		beam_sections.append(strand)
-	beam.hide()
 	add_child(sound)
 	sound.build()
 	add_child(hud)
@@ -135,24 +126,14 @@ func _process(delta: float) -> void:
 	else:
 		recharge_left = maxf(0.0, recharge_left - delta)
 
-	var target := _target_site()
 	var near_shop := _near_station()
-	var powering := is_instance_valid(target) and target.available and not target.complete and not near_shop and Input.is_action_pressed("restore")
-	var interval := 0.37 * (0.70 if upgrades[0] else 1.0)
-	var duration := 0.57 * (0.78 if upgrades[0] else 1.0)
-	var batch := 2 if upgrades[2] else 1
-	if burst_left > 0.0:
-		interval *= 0.67
-		batch += 1
+	_update_repair_site(not near_shop)
+	var target := repair_site if repair_site != null else _target_site()
 	for site in sites:
-		site.tick(delta, powering and site == target, interval, duration, batch)
-	if mode != "play":
-		return
-	walker.set_tool(powering, upgrades.count(true) > 0, burst_left > 0.0, delta)
-	beam.visible = powering and not target.complete
-	if beam.visible:
-		_draw_beam(target, delta)
-	_update_prompt(target, near_shop)
+		site.tick(delta)
+	var handling := repair_site != null and (repair_site.carried_piece != null or repair_site.fitting_piece != null)
+	walker.set_tool(handling, upgrades.count(true) > 0, burst_left > 0.0, delta)
+	_update_prompt(target, near_shop and not handling)
 	_update_navigation()
 	_check_caches()
 	hud.show_salvage(doubled_pieces)
@@ -184,7 +165,16 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if mode != "play" or event.is_echo():
 		return
-	if event.is_action_pressed("interact") and _near_station():
+	if event.is_action_pressed("restore"):
+		_update_repair_site(not _near_station())
+		if repair_site != null:
+			if repair_site.aimed_piece != null:
+				repair_site.pick_up_piece()
+			elif repair_site.carried_piece != null:
+				var duration := FIT_TIME * (0.7 if upgrades[0] else 1.0)
+				repair_site.fit_piece(duration * (0.7 if burst_left > 0.0 else 1.0))
+			get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("interact") and _near_station():
 		_open_dispatch("shop")
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("overdrive") and active_district > 0 and burst_left == 0.0 and recharge_left == 0.0:
@@ -202,7 +192,7 @@ func _notification(what: int) -> void:
 
 
 func _target_site() -> RestorationSite:
-	var reach := BASIC_RANGE + (float(UPGRADES[1].range_bonus) if upgrades[1] else 0.0)
+	var reach := _repair_reach()
 	var nearest: RestorationSite
 	var score := INF
 	for site in sites:
@@ -216,6 +206,47 @@ func _target_site() -> RestorationSite:
 			nearest = site
 			score = rank
 	return nearest
+
+
+func _repair_reach() -> float:
+	var lens_bonus := float(UPGRADES[1].range_bonus) if upgrades[1] else 0.0
+	return BASIC_RANGE + lens_bonus + (3.0 if burst_left > 0.0 else 0.0)
+
+
+func _update_repair_site(can_pick: bool) -> void:
+	var reach := _repair_reach()
+	var padding := 0.16 if upgrades[2] else 0.07
+	if repair_site != null:
+		if repair_site.fitting_piece != null:
+			return
+		if repair_site.carried_piece != null:
+			repair_site.update_carry(walker.eye, reach, padding + 0.05)
+			return
+
+	var nearest_site: RestorationSite
+	var nearest_piece: RestorationSite.Piece
+	if can_pick:
+		var origin := walker.eye.global_position
+		var end := origin - walker.eye.global_basis.z * reach
+		var distance := INF
+		for site in sites:
+			var hit := site.pick_piece(origin, end, reach, padding, distance)
+			if hit != null:
+				nearest_site = site
+				nearest_piece = hit
+				distance = hit.aim_distance_squared
+	if repair_site != null and repair_site != nearest_site:
+		repair_site.set_aimed_piece(null)
+	repair_site = nearest_site
+	if nearest_site != null:
+		nearest_site.set_aimed_piece(nearest_piece)
+
+
+func _cancel_repair() -> void:
+	var site := repair_site
+	repair_site = null
+	if site != null:
+		site.cancel_hand_repair()
 
 
 func _near_station() -> bool:
@@ -250,10 +281,16 @@ func _update_prompt(site: RestorationSite, near_shop: bool) -> void:
 		hud.show_prompt(site.title, hint, -1.0)
 	else:
 		var progress := site.stage_progress()
-		var detail := "Hold LMB or Space  ·  %d / %d pieces" % [progress.x, progress.y]
-		if site.stage_names.size() > 1:
-			detail += "  ·  %s %d/%d" % [site.stage_label(), site.stage + 1, site.stage_names.size()]
-		hud.show_prompt(site.title, detail, float(progress.x) / progress.y, true)
+		var hint := "Aim at a loose piece"
+		if site.fitting_piece != null:
+			hint = "Fitting piece"
+		elif site.carried_piece != null:
+			hint = "LMB or Space to fit" if site.can_fit else "Aim at the highlighted spot"
+		elif site.aimed_piece != null:
+			hint = "LMB or Space to pick up"
+		var detail := "%s  ·  %d / %d fitted" % [hint, progress.x, progress.y]
+		hud.show_prompt("%s  ·  %s" % [site.title, site.stage_label()], detail,
+			float(progress.x) / progress.y, site.aimed_piece != null or site.can_fit)
 
 
 func _update_navigation() -> void:
@@ -276,28 +313,6 @@ func _update_navigation() -> void:
 func _show_marker(label: String, at: Vector3) -> void:
 	var direction := walker.global_basis.inverse() * _flat_offset(at)
 	hud.show_navigation(label, direction.length(), atan2(direction.x, -direction.z))
-
-
-func _draw_beam(site: RestorationSite, delta: float) -> void:
-	beam_clock += delta
-	var from := walker.beam_origin()
-	var tint := BURST_BEAM if burst_left > 0.0 else (UPGRADED_BEAM if upgrades.count(true) > 0 else NORMAL_BEAM)
-	var streams := maxi(1, mini(site.flying.size(), 3 if burst_left > 0.0 else (2 if upgrades[2] else 1)))
-	for index in beam_sections.size():
-		var ray := index / 2
-		var strand := beam_sections[index]
-		strand.visible = ray < streams
-		if not strand.visible:
-			continue
-		var target := site.beam_point(ray)
-		var middle := from.lerp(target, 0.49) + Vector3(sin(beam_clock * 16.0 + ray) * 0.08, 0.11 + ray * 0.05, 0.0)
-		var start := from if index % 2 == 0 else middle
-		var finish := middle if index % 2 == 0 else target
-		var direction := finish - start
-		strand.position = start + direction * 0.5
-		strand.quaternion = Quaternion(Vector3.UP, direction.normalized())
-		strand.scale = Vector3(0.026, maxf(0.001, direction.length()), 0.026)
-		strand.material_override = art.material(tint, 0.55)
 
 
 func _on_piece_placed(_site: RestorationSite, reward: int) -> void:
@@ -354,7 +369,7 @@ func _buy_upgrade(index: int) -> void:
 func _update_status() -> void:
 	var location := mini(active_district, 2) if area == 0 else area + 2
 	var objective: String = DISTRICTS[location].to_upper()
-	var instruction := "Hold to pull scattered pieces into place."
+	var instruction := "Pick up a piece and fit it."
 	var local_jobs := district_counts[location]
 	var local_total := district_totals[location]
 	if complete_sites == sites.size():
@@ -385,7 +400,9 @@ func _start_play() -> void:
 
 func _open_menu(next_mode: String) -> void:
 	mode = next_mode
-	beam.hide()
+	_cancel_repair()
+	if mode != next_mode:
+		return
 	walker.set_active(false)
 	hud.show_menu(next_mode, coins)
 	if next_mode == "pause" and dirty:
@@ -394,7 +411,9 @@ func _open_menu(next_mode: String) -> void:
 
 func _open_dispatch(kind: String) -> void:
 	mode = kind
-	beam.hide()
+	_cancel_repair()
+	if mode != kind:
+		return
 	walker.set_active(false)
 	if kind == "shop":
 		hud.show_shop(coins, upgrades)
@@ -422,6 +441,7 @@ func _restart() -> void:
 
 
 func _quit_playtest() -> void:
+	_cancel_repair()
 	if mode != "start" and dirty:
 		_save_campaign()
 	sound.stop()
@@ -433,9 +453,9 @@ func _add_cache(at: Vector3) -> void:
 	cache.position = at
 	add_child(cache)
 	art.cylinder(cache, Vector3(0, 0.10, 0), Vector3(0.78, 0.22, 0.78), Color("46594f"), 8)
-	var capsule := art.box(cache, Vector3(0, 0.81, 0), Vector3(0.31, 0.31, 0.31), BURST_BEAM, 0.56)
+	var capsule := art.box(cache, Vector3(0, 0.81, 0), Vector3(0.31, 0.31, 0.31), SALVAGE_AMBER, 0.56)
 	capsule.rotation = Vector3(0.26, 0.55, 0.78)
-	var flag := art.text3d(cache, "SALVAGE CACHE", Vector3(0, 1.38, 0), 0.23, BURST_BEAM)
+	var flag := art.text3d(cache, "SALVAGE CACHE", Vector3(0, 1.38, 0), 0.23, SALVAGE_AMBER)
 	flag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	flag.outline_size = 8
 	flag.outline_modulate = Color("243535")
@@ -454,7 +474,7 @@ func _check_caches() -> void:
 			cache.hide()
 			cache.queue_free()
 			sound.install_coil()
-			hud.notify("Salvage Cache  ·  6 double-pay pulls added")
+			hud.notify("Salvage Cache  ·  6 double-pay pieces added")
 			dirty = true
 
 
@@ -484,7 +504,7 @@ func _move_to_area(destination: int) -> void:
 func _save_campaign() -> void:
 	var repairs: Dictionary = {}
 	for index in sites.size():
-		repairs[jobs[index].kind] = sites[index].placed
+		repairs[jobs[index].kind] = sites[index].progress_for_save()
 	var collected: Array[bool] = []
 	for cache in caches:
 		collected.append(not is_instance_valid(cache) or cache.is_queued_for_deletion())
@@ -501,7 +521,7 @@ func _load_campaign() -> void:
 	var repairs: Dictionary = pending_save.get("repairs", {})
 	for index in sites.size():
 		var site := sites[index]
-		site.restore_progress(int(repairs.get(jobs[index].kind, 0)))
+		site.restore_progress(repairs.get(jobs[index].kind, 0))
 		if site.complete:
 			complete_sites += 1
 			district_counts[site.district] += 1

@@ -76,7 +76,7 @@ func _garden() -> void:
 	for row in [
 		["house-townhouse", -18.3, -10, 7.2], ["house-porch", -18.8, -1.2, 6.4], ["house-l", 19.4, -2.1, 6.4],
 		["house-townhouse-porch", 17.4, -17.7, 7.5], ["church", -17.0, -21.7, 9.0], ["park-pergola", 18.3, 9, 5.3],
-		["playground-floor", -10, 16.5, 9.1], ["lawn-10x10", 11.4, 6.1, 10.0], ["lawn-9x10", -12.0, -14.9, 8.6],
+		["playground-floor", -10, 16.5, 9.1, 0, 0.036], ["lawn-10x10", 11.4, 6.1, 10.0, 0, 0.036], ["lawn-9x10", -12.0, -14.9, 8.6, 0, 0.036],
 		["yellow-ipe-tree", -19.5, 6, 4.7], ["pink-ipe-tree", 15.4, 15.1, 4.8], ["backyard-tree", 14.5, -8.2, 4.8],
 		["orange-tree", -12.9, -5.2, 4.0], ["purple-ipe-tree", 8.0, -20.9, 4.2], ["shrub-hortensia", 16.6, 0.2, 2.0],
 		["fence-living-4m", 18.8, 13.4, 4.0], ["bench-village", 12, 12.3, 2.1], ["pot-flowers-village", 13.3, 13.2, 1.2],

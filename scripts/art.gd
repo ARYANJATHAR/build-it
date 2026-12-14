@@ -1,5 +1,8 @@
 extends RefCounted
 
+const Weather := preload("res://scripts/weathered_materials.gd")
+
+var weather := Weather.new()
 var materials: Dictionary = {}
 var box_mesh := BoxMesh.new()
 var cylinder_meshes: Dictionary = {}
@@ -21,28 +24,31 @@ func material(tint: Color, glow := 0.0) -> StandardMaterial3D:
 	return materials[key]
 
 
-func shape(parent: Node3D, primitive: Mesh, at: Vector3, size: Vector3, tint: Color, glow := 0.0) -> MeshInstance3D:
+func shape(parent: Node3D, primitive: Mesh, at: Vector3, size: Vector3, tint: Color, glow := 0.0,
+		finish := Weather.Surface.STONE) -> MeshInstance3D:
 	var visual := MeshInstance3D.new()
 	visual.mesh = primitive
-	visual.material_override = material(tint, glow)
+	visual.material_override = weather.painted(tint, finish) if tint.a >= 1.0 and glow == 0.0 else material(tint, glow)
 	visual.position = at
 	visual.scale = size
 	parent.add_child(visual)
 	return visual
 
 
-func box(parent: Node3D, at: Vector3, size: Vector3, tint: Color, glow := 0.0) -> MeshInstance3D:
-	return shape(parent, box_mesh, at, size, tint, glow)
+func box(parent: Node3D, at: Vector3, size: Vector3, tint: Color, glow := 0.0,
+		finish := Weather.Surface.STONE) -> MeshInstance3D:
+	return shape(parent, box_mesh, at, size, tint, glow, finish)
 
 
-func cylinder(parent: Node3D, at: Vector3, size: Vector3, tint: Color, sides := 12, glow := 0.0) -> MeshInstance3D:
+func cylinder(parent: Node3D, at: Vector3, size: Vector3, tint: Color, sides := 12, glow := 0.0,
+		finish := Weather.Surface.PAINT) -> MeshInstance3D:
 	if not cylinder_meshes.has(sides):
 		var primitive := CylinderMesh.new()
 		primitive.radial_segments = sides
 		primitive.rings = 0
 		primitive.height = 1.0
 		cylinder_meshes[sides] = primitive
-	return shape(parent, cylinder_meshes[sides], at, size, tint, glow)
+	return shape(parent, cylinder_meshes[sides], at, size, tint, glow, finish)
 
 
 func solid(parent: Node3D, at: Vector3, size: Vector3) -> void:
